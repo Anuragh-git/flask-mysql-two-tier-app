@@ -2,7 +2,7 @@ services:
   app:
     build:
       context: .
-    image: ${DOCKERHUB_USERNAME:-your-dockerhub-username}/flask-mysql-notes:latest
+    image: ${DOCKERHUB_USERNAME:-anuraaag007}/flask-mysql-notes:latest
     container_name: notes-app
     ports:
       - "5000:5000"
