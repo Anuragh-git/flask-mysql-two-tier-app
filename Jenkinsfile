@@ -1,12 +1,16 @@
+
 pipeline {
     agent any
 
     environment {
-        IMAGE_NAME = 'jibin321/flask-mysql-notes'
+        IMAGE_NAME = 'anuraaag007/flask-mysql-notes'
         DOCKER_CREDENTIALS_ID = 'dockerhub-creds'
+        SSH_CREDENTIALS_ID = 'flask-ec2-ssh'
+        APP_SERVER_IP = '172.31.14.213'
     }
 
     stages {
+
         stage('Checkout') {
             steps {
                 checkout scm
@@ -39,45 +43,48 @@ pipeline {
             }
         }
 
-        stage('Deploy with Docker Compose') {
+        stage('Deploy to Flask EC2') {
             steps {
-                sh '''
-                    export DOCKERHUB_USERNAME="${IMAGE_NAME%%/*}"
-                    docker compose down
-                    docker compose pull app
-                    docker compose up -d --no-build
-                    docker compose ps
-                '''
+                withCredentials([sshUserPrivateKey(
+                    credentialsId: "${SSH_CREDENTIALS_ID}",
+                    keyFileVariable: 'SSH_KEY',
+                    usernameVariable: 'SSH_USER'
+                )]) {
+                    sh '''
+                        ssh -i "$SSH_KEY" \
+                            -o StrictHostKeyChecking=accept-new \
+                            "$SSH_USER@${APP_SERVER_IP}" \
+                            'cd /home/ubuntu/flask-mysql-project && sudo docker compose pull app && sudo docker compose up -d --no-build app && sudo docker compose ps'
+                    '''
+                }
             }
         }
 
         stage('Verify Application') {
             steps {
-                sh '''
-                    for attempt in $(seq 1 20); do
-                        if curl --fail --silent http://localhost:5000/health; then
-                            echo "Application is healthy"
-                            exit 0
-                        fi
-                        sleep 5
-                    done
-                    echo "Application health check failed"
-                    docker compose logs app db
-                    exit 1
-                '''
+                withCredentials([sshUserPrivateKey(
+                    credentialsId: "${SSH_CREDENTIALS_ID}",
+                    keyFileVariable: 'SSH_KEY',
+                    usernameVariable: 'SSH_USER'
+                )]) {
+                    sh '''
+                        ssh -i "$SSH_KEY" \
+                            -o StrictHostKeyChecking=accept-new \
+                            "$SSH_USER@${APP_SERVER_IP}" \
+                            'curl -fsS http://localhost:5000/health'
+                    '''
+                }
             }
         }
     }
 
     post {
-        always {
-            sh 'docker image prune -f || true'
-        }
         success {
-            echo 'Two-tier Notes application deployed successfully.'
+            echo 'Flask MySQL application deployed successfully!'
         }
+
         failure {
-            echo 'Pipeline failed. Check the stage logs and Docker Compose logs.'
+            echo 'Pipeline failed. Check the stage logs.'
         }
     }
 }
